@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#0a0e14">
+<title>Pace</title>
+<style>
+  :root {
+    --bg: #0a0e14;
+    --card: #141a24;
+    --line: #232c3a;
+    --text: #f2f5f9;
+    --muted: #8b97a8;
+    --accent: #38e07b;
+    --warn: #ffb454;
+    --bad: #ff5d5d;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    overscroll-behavior: none;
+    user-select: none; -webkit-user-select: none;
+  }
+  body {
+    display: flex; flex-direction: column;
+    max-width: 560px; margin: 0 auto;
+    padding: env(safe-area-inset-top) 16px calc(env(safe-area-inset-bottom) + 16px);
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 4px 8px;
+  }
+  .gps {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 13px; color: var(--muted); font-weight: 600;
+  }
+  .dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--bad); transition: background .3s;
+    box-shadow: 0 0 0 0 rgba(56,224,123,.5);
+  }
+  .dot.ok { background: var(--accent); animation: pulse 2s infinite; }
+  .dot.weak { background: var(--warn); }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(56,224,123,.4); }
+    70% { box-shadow: 0 0 0 8px rgba(56,224,123,0); }
+    100% { box-shadow: 0 0 0 0 rgba(56,224,123,0); }
+  }
+  .units {
+    display: flex; background: var(--card); border-radius: 999px; padding: 3px;
+    border: 1px solid var(--line);
+  }
+  .units button {
+    border: 0; background: none; color: var(--muted);
+    font-size: 13px; font-weight: 700; padding: 6px 14px;
+    border-radius: 999px; cursor: pointer;
+  }
+  .units button.active { background: var(--accent); color: #06210f; }
+
+  .hero {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 4px;
+    padding: 10px 0;
+  }
+  .hero .label { color: var(--muted); font-size: 14px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+  .hero .pace {
+    font-size: 24vw; line-height: .95; font-weight: 800;
+    font-variant-numeric: tabular-nums; letter-spacing: -.02em;
+  }
+  @media (min-width: 480px) { .hero .pace { font-size: 110px; } }
+  .hero .unit { color: var(--muted); font-size: 16px; font-weight: 700; margin-top: 2px; }
+
+  .grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+    margin-bottom: 14px;
+  }
+  .stat {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 16px; padding: 14px 10px; text-align: center;
+  }
+  .stat .v { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .stat .k { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin-top: 4px; }
+
+  .controls { display: flex; gap: 12px; }
+  .controls button {
+    flex: 1; border: 0; border-radius: 16px; padding: 20px 0;
+    font-size: 18px; font-weight: 800; cursor: pointer; color: #06210f;
+    transition: transform .05s, opacity .2s;
+  }
+  .controls button:active { transform: scale(.97); }
+  #startBtn { background: var(--accent); }
+  #startBtn.running { background: var(--warn); }
+  #resetBtn { background: var(--card); color: var(--text); border: 1px solid var(--line); flex: 0 0 110px; }
+  #resetBtn:disabled { opacity: .4; }
+
+  .msg {
+    text-align: center; color: var(--muted); font-size: 13px;
+    padding: 8px 16px; min-height: 18px;
+  }
+  .msg.err { color: var(--bad); }
+</style>
+</head>
+<body>
+  <header>
+    <div class="gps"><span class="dot" id="dot"></span><span id="gpsTxt">No GPS</span></div>
+    <div class="units">
+      <button id="miBtn" class="active">mi</button>
+      <button id="kmBtn">km</button>
+    </div>
+  </header>
+
+  <div class="hero">
+    <div class="label">Current Pace</div>
+    <div class="pace" id="pace">--:--</div>
+    <div class="unit" id="paceUnit">min / mi</div>
+  </div>
+
+  <div class="grid">
+    <div class="stat"><div class="v" id="avg">--:--</div><div class="k">Avg Pace</div></div>
+    <div class="stat"><div class="v" id="dist">0.00</div><div class="k" id="distK">Miles</div></div>
+    <div class="stat"><div class="v" id="time">0:00</div><div class="k">Time</div></div>
+  </div>
+
+  <div class="msg" id="msg"></div>
+
+  <div class="controls">
+    <button id="startBtn">Start</button>
+    <button id="resetBtn" disabled>Reset</button>
+  </div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const dot = $('dot'), gpsTxt = $('gpsTxt'), msg = $('msg');
+  const paceEl = $('pace'), avgEl = $('avg'), distEl = $('dist'), timeEl = $('time');
+  const paceUnit = $('paceUnit'), distK = $('distK');
+  const startBtn = $('startBtn'), resetBtn = $('resetBtn');
+  const miBtn = $('miBtn'), kmBtn = $('kmBtn');
+
+  const KM_PER_MI = 1.609344;
+  let useMiles = true;
+  let watchId = null, wakeLock = null;
+  let running = false;
+  let startTime = 0, elapsedBeforePause = 0;
+  let totalMeters = 0;
+  let last = null;            // last accepted fix {lat, lon, t}
+  let recent = [];            // recent fixes for current-pace smoothing
+  let tickTimer = null;
+
+  // ---- distance: haversine, meters ----
+  function dist(a, b) {
+    const R = 6371000, toR = Math.PI / 180;
+    const dLat = (b.lat - a.lat) * toR, dLon = (b.lon - a.lon) * toR;
+    const la1 = a.lat * toR, la2 = b.lat * toR;
+    const h = Math.sin(dLat/2)**2 + Math.cos(la1)*Math.cos(la2)*Math.sin(dLon/2)**2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+
+  function fmtPace(secPerUnit) {
+    if (!isFinite(secPerUnit) || secPerUnit <= 0 || secPerUnit > 5999) return '--:--';
+    const m = Math.floor(secPerUnit / 60), s = Math.round(secPerUnit % 60);
+    return m + ':' + String(s).padStart(2, '0');
+  }
+  function fmtTime(sec) {
+    sec = Math.floor(sec);
+    const h = Math.floor(sec/3600), m = Math.floor((sec%3600)/60), s = sec%60;
+    return (h ? h + ':' + String(m).padStart(2,'0') : m) + ':' + String(s).padStart(2,'0');
+  }
+  const unitFromMeters = m => useMiles ? m / 1609.344 : m / 1000;
+
+  function elapsedSec() {
+    return elapsedBeforePause + (running ? (Date.now() - startTime) / 1000 : 0);
+  }
+
+  function render() {
+    const t = elapsedSec();
+    timeEl.textContent = fmtTime(t);
+    const units = unitFromMeters(totalMeters);
+    distEl.textContent = units.toFixed(2);
+    // average pace
+    avgEl.textContent = units > 0.01 ? fmtPace(t / units) : '--:--';
+    // current pace from recent window
+    paceEl.textContent = currentPace();
+  }
+
+  function currentPace() {
+    // use fixes within last ~12s window, need enough distance to be meaningful
+    const now = Date.now();
+    const win = recent.filter(p => now - p.t <= 12000);
+    if (win.length < 2) return '--:--';
+    let d = 0;
+    for (let i = 1; i < win.length; i++) d += dist(win[i-1], win[i]);
+    const dt = (win[win.length-1].t - win[0].t) / 1000;
+    if (dt < 2 || d < 3) return '--:--';      // basically standing still
+    const unitsPerSec = unitFromMeters(d) / dt;
+    return fmtPace(1 / unitsPerSec);
+  }
+
+  function onPos(pos) {
+    const { latitude: lat, longitude: lon, accuracy } = pos.coords;
+    // GPS quality indicator
+    if (accuracy <= 15) { dot.className = 'dot ok'; gpsTxt.textContent = 'GPS strong'; }
+    else if (accuracy <= 40) { dot.className = 'dot weak'; gpsTxt.textContent = 'GPS ok (±' + Math.round(accuracy) + 'm)'; }
+    else { dot.className = 'dot weak'; gpsTxt.textContent = 'GPS weak (±' + Math.round(accuracy) + 'm)'; }
+
+    const fix = { lat, lon, t: Date.now() };
+    if (!running) { last = fix; return; }       // tracking GPS but not counting
+
+    if (last) {
+      const d = dist(last, fix);
+      // reject jitter: ignore tiny moves and wild jumps based on accuracy
+      const minMove = Math.max(2, accuracy * 0.5);
+      if (d >= minMove && d < 80) {             // 80m between fixes is implausible on foot at 1Hz
+        totalMeters += d;
+        recent.push(fix);
+        if (recent.length > 30) recent.shift();
+        last = fix;
+      } else if (d >= 80) {
+        last = fix;                              // resync but don't count the jump
+      }
+    } else {
+      last = fix;
+    }
+    render();
+  }
+
+  function onErr(e) {
+    const map = {1:'Permission denied — allow location access', 2:'Position unavailable', 3:'GPS timed out'};
+    msg.textContent = map[e.code] || e.message;
+    msg.className = 'msg err';
+    dot.className = 'dot'; gpsTxt.textContent = 'No GPS';
+  }
+
+  function startWatch() {
+    if (!('geolocation' in navigator)) {
+      msg.textContent = 'This device has no geolocation support'; msg.className = 'msg err'; return false;
+    }
+    if (watchId === null) {
+      watchId = navigator.geolocation.watchPosition(onPos, onErr, {
+        enableHighAccuracy: true, maximumAge: 1000, timeout: 15000
+      });
+    }
+    return true;
+  }
+
+  async function requestWakeLock() {
+    try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch(e){}
+  }
+  function releaseWakeLock() { if (wakeLock) { wakeLock.release().catch(()=>{}); wakeLock = null; } }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && running) requestWakeLock();
+  });
+
+  function start() {
+    if (!startWatch()) return;
+    running = true;
+    startTime = Date.now();
+    last = null; recent = [];
+    msg.textContent = 'Tracking… keep the screen on'; msg.className = 'msg';
+    startBtn.textContent = 'Pause'; startBtn.classList.add('running');
+    resetBtn.disabled = false;
+    requestWakeLock();
+    tickTimer = setInterval(render, 1000);
+  }
+  function pause() {
+    running = false;
+    elapsedBeforePause = elapsedSec();
+    startBtn.textContent = 'Resume'; startBtn.classList.remove('running');
+    msg.textContent = 'Paused'; msg.className = 'msg';
+    clearInterval(tickTimer);
+    releaseWakeLock();
+    render();
+  }
+  function reset() {
+    running = false;
+    if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+    clearInterval(tickTimer);
+    releaseWakeLock();
+    startTime = 0; elapsedBeforePause = 0; totalMeters = 0; last = null; recent = [];
+    startBtn.textContent = 'Start'; startBtn.classList.remove('running');
+    resetBtn.disabled = true;
+    dot.className = 'dot'; gpsTxt.textContent = 'No GPS';
+    msg.textContent = ''; msg.className = 'msg';
+    paceEl.textContent = '--:--'; avgEl.textContent = '--:--';
+    distEl.textContent = '0.00'; timeEl.textContent = '0:00';
+  }
+
+  startBtn.addEventListener('click', () => running ? pause() : start());
+  resetBtn.addEventListener('click', reset);
+
+  function setUnits(mi) {
+    useMiles = mi;
+    miBtn.classList.toggle('active', mi);
+    kmBtn.classList.toggle('active', !mi);
+    paceUnit.textContent = mi ? 'min / mi' : 'min / km';
+    distK.textContent = mi ? 'Miles' : 'Kilometers';
+    render();
+  }
+  miBtn.addEventListener('click', () => setUnits(true));
+  kmBtn.addEventListener('click', () => setUnits(false));
+})();
+</script>
+</body>
+</html>
